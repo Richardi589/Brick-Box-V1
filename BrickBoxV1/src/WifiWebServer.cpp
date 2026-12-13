@@ -47,20 +47,33 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   .knob.steer{background:radial-gradient(circle at 30% 30%,#ff9f43,#ee5253);}
   .knob.m5mode{background:radial-gradient(circle at 30% 30%,#a55eea,#8854d0);}
   .label{position:absolute;bottom:6px;font-size:11px;color:#8892a0;pointer-events:none;}
-  .center-panel{display:flex;flex-direction:column;gap:6px;align-items:center;}
-  .row{display:flex;gap:8px;}
-  .act-btn{width:64px;height:42px;border-radius:10px;border:1px solid #384150;background:#232832;color:#fff;font-weight:700;font-size:13px;}
+  .center-panel{display:flex;flex-direction:column;gap:5px;align-items:center;}
+  .row{display:flex;gap:8px;align-items:center;}
+  .act-btn{width:64px;height:40px;border-radius:10px;border:1px solid #384150;background:#232832;color:#fff;font-weight:700;font-size:13px;}
   .act-btn:active,.act-btn.active{background:#3498db;border-color:#5dade2;}
   .act-btn.dimmed{opacity:0.35;}
-  .horn-btn{width:136px;height:36px;border-radius:10px;border:1px solid #d68910;background:#b9770e;color:#fff;font-weight:700;font-size:13px;}
+  .gb-panel{display:none;align-items:center;gap:6px;background:#1b1f26;border:1px solid #16a085;border-radius:10px;padding:3px 6px;}
+  .gb-btn{width:42px;height:34px;border-radius:8px;border:1px solid #1abc9c;background:#145a4c;color:#fff;font-weight:800;font-size:15px;}
+  .gb-btn:active{background:#1abc9c;color:#000;}
+  .gb-ind{min-width:68px;text-align:center;font-size:12px;font-weight:700;color:#2ecc71;font-family:monospace;}
+  .horn-btn{width:136px;height:34px;border-radius:10px;border:1px solid #d68910;background:#b9770e;color:#fff;font-weight:700;font-size:13px;}
   .horn-btn:active{background:#f39c12;}
-  .stop-btn{width:136px;height:38px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;font-size:13px;}
+  .stop-btn{width:136px;height:36px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;font-size:13px;}
   footer{text-align:center;font-size:10px;color:#57606f;padding:2px 0 4px 0;letter-spacing:0.5px;}
   #cfg{display:none;position:absolute;inset:44px 0 0 0;background:rgba(18,20,24,0.97);padding:14px;overflow-y:auto;z-index:10;touch-action:auto;}
   .cfg-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-width:460px;margin:0 auto;touch-action:auto;}
   .chk{display:flex;align-items:center;gap:10px;background:#1b1f26;padding:10px 12px;border-radius:10px;font-size:13px;touch-action:auto;}
   .chk.wide{grid-column:span 2;background:#222731;border:1px solid #343d4d;}
   input[type=checkbox]{width:20px;height:20px;touch-action:auto;}
+  .ang-btn{width:64px;height:42px;border-radius:10px;border:1px solid #384150;background:#232832;color:#fff;font-weight:700;font-size:13px;touch-action:auto;}
+  .ang-btn.active{background:#2ecc71;border-color:#58d68d;color:#000;}
+  .ang-btn.custom{background:#f39c12;border-color:#f5b041;color:#000;}
+  .ang-input{width:80px;padding:6px;border-radius:8px;border:1px solid #384150;background:#0e1116;color:#fff;font-size:14px;user-select:text;-webkit-user-select:text;touch-action:auto;}
+  .ang-input.custom{border-color:#f39c12;}
+  .ang-cur{font-size:11px;color:#8892a0;}
+  .zero-btn{width:100%;height:42px;border-radius:10px;border:1px solid #2980b9;background:#1f618d;color:#fff;font-weight:700;font-size:13px;touch-action:auto;}
+  .zero-btn:active{background:#3498db;}
+  .zero-btn.done{background:#27ae60;border-color:#2ecc71;}
 </style>
 </head>
 <body>
@@ -81,6 +94,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
 
     <div class="center-panel">
+      <div class="gb-panel" id="gbPanel">
+        <button class="gb-btn" onclick="send('G-1')">◀</button>
+        <div class="gb-ind" id="gbInd">П1 (0°)</div>
+        <button class="gb-btn" onclick="send('G1')">▶</button>
+      </div>
       <div class="row">
         <button class="act-btn" data-cmd="A100" data-rel="A0">M3 +</button>
         <button class="act-btn" data-cmd="B100" data-rel="B0">M4 +</button>
@@ -107,6 +125,64 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   <div id="cfg">
     <div class="cfg-grid">
+      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;border-color:#16a085;">
+        <label style="display:flex;align-items:center;gap:10px;font-weight:700;color:#2ecc71;">
+          <input type="checkbox" id="chkGb" onchange="toggleGearbox(this.checked)">
+          Режим КПП для GeekServo 2 (пошагово)
+        </label>
+        <div id="gbStepRow" style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:12px;color:#9aa4b2;">Шаг:</span>
+          <button class="ang-btn" id="gbs_45" onclick="setGbStep(45)">45° (5 поз)</button>
+          <button class="ang-btn" id="gbs_90" onclick="setGbStep(90)">90° (3 поз)</button>
+        </div>
+        <div style="font-size:11px;color:#8892a0;">При включении встаёт в Позицию 1 (0° / Нейтраль). Кнопки ◀ / ▶ на главном экране или крестовина ◀ / ▶ на геймпаде.</div>
+      </div>
+
+      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <b>Центровка GeekServo (0° / 1500 мкс)</b>
+        <div class="row" style="display:flex;gap:8px;">
+          <button class="zero-btn" id="btnZero1" onclick="centerServo(1)">🎯 Центр Серво 1</button>
+          <button class="zero-btn" id="btnZero2" onclick="centerServo(2)">🎯 Центр Серво 2</button>
+        </div>
+        <button class="zero-btn" id="btnZeroAll" onclick="centerServo(0)">🎯 Установить оба в 0 (1500 мкс)</button>
+      </div>
+
+      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:10px;">
+        <b>Угол GeekServo 1</b>
+        <div class="row" style="display:flex;gap:6px;">
+          <button class="ang-btn" id="a1_45"  onclick="setAngle(1,45)">45°</button>
+          <button class="ang-btn" id="a1_90"  onclick="setAngle(1,90)">90°</button>
+          <button class="ang-btn" id="a1_180" onclick="setAngle(1,180)">180°</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span>Свой:</span>
+          <input type="number" id="ang1" min="10" max="180" step="1" value="90"
+                 class="ang-input"
+                 oninput="onCustomInput(1, this.value)"
+                 onchange="setAngle(1, this.value)">
+          <span>°</span>
+        </div>
+        <div class="ang-cur">Текущий: <b id="cur1">—</b>°</div>
+      </div>
+
+      <div class="chk wide" id="blkAngle2" style="flex-direction:column;align-items:stretch;gap:10px;">
+        <b>Угол GeekServo 2 (обычный режим)</b>
+        <div class="row" style="display:flex;gap:6px;">
+          <button class="ang-btn" id="a2_45"  onclick="setAngle(2,45)">45°</button>
+          <button class="ang-btn" id="a2_90"  onclick="setAngle(2,90)">90°</button>
+          <button class="ang-btn" id="a2_180" onclick="setAngle(2,180)">180°</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span>Свой:</span>
+          <input type="number" id="ang2" min="10" max="180" step="1" value="90"
+                 class="ang-input"
+                 oninput="onCustomInput(2, this.value)"
+                 onchange="setAngle(2, this.value)">
+          <span>°</span>
+        </div>
+        <div class="ang-cur">Текущий: <b id="cur2">—</b>°</div>
+      </div>
+
       <label class="chk wide"><input type="checkbox" id="chkSwap" onchange="toggleStickMode(this.checked)">Правый стик → M5 (вместо Серво)</label>
       <label class="chk"><input type="checkbox" onchange="send('I1'+(this.checked?1:0))">Инверсия M1</label>
       <label class="chk"><input type="checkbox" onchange="send('I2'+(this.checked?1:0))">Инверсия M2</label>
@@ -139,6 +215,92 @@ function toggleFS(){
   }
 }
 
+function applyGearboxUI(enabled, stepDeg){
+  document.getElementById('chkGb').checked = enabled;
+  document.getElementById('gbPanel').style.display = enabled ? 'flex' : 'none';
+  document.getElementById('blkAngle2').style.opacity = enabled ? '0.45' : '1';
+  [45,90].forEach(v=>{
+    const b = document.getElementById('gbs_'+v);
+    if(b) b.classList.toggle('active', v === stepDeg);
+  });
+}
+
+function toggleGearbox(on){
+  send('M' + (on ? '1' : '0'));
+  const step = document.getElementById('gbs_45').classList.contains('active') ? 45 : 90;
+  applyGearboxUI(on, step);
+}
+
+function setGbStep(deg){
+  send('K' + deg);
+  const on = document.getElementById('chkGb').checked;
+  applyGearboxUI(on, deg);
+}
+
+function centerServo(which){
+  sVal = 0;
+  lastSentS = 0;
+  const knob = document.getElementById('knobS');
+  if(knob) knob.style.transform = 'translate3d(0px, 0px, 0)';
+  send('Z' + which);
+
+  const btnId = (which === 1) ? 'btnZero1' : (which === 2 ? 'btnZero2' : 'btnZeroAll');
+  const btn = document.getElementById(btnId);
+  if(btn){
+    const oldText = btn.textContent;
+    btn.classList.add('done');
+    btn.textContent = '✓ Установлено в 0';
+    setTimeout(()=>{
+      btn.classList.remove('done');
+      btn.textContent = oldText;
+    }, 1000);
+  }
+}
+
+function highlightAngle(servo, deg){
+  [45,90,180].forEach(v=>{
+    const b = document.getElementById('a'+servo+'_'+v);
+    if(b){ b.classList.remove('active'); b.classList.remove('custom'); }
+  });
+  const inp = document.getElementById('ang'+servo);
+  if(inp) inp.classList.remove('custom');
+
+  if([45,90,180].includes(deg)){
+    const b = document.getElementById('a'+servo+'_'+deg);
+    if(b) b.classList.add('active');
+  } else {
+    if(inp) inp.classList.add('custom');
+  }
+  const cur = document.getElementById('cur'+servo);
+  if(cur) cur.textContent = deg;
+  if(inp) inp.value = deg;
+}
+
+function setAngle(servo, deg){
+  deg = Math.max(10, Math.min(180, parseInt(deg) || 90));
+  send((servo === 1 ? 'x' : 'X') + deg);
+  highlightAngle(servo, deg);
+}
+
+function markCustom(servo){
+  [45,90,180].forEach(v=>{
+    const b = document.getElementById('a'+servo+'_'+v);
+    if(b){ b.classList.remove('active'); b.classList.remove('custom'); }
+  });
+  const inp = document.getElementById('ang'+servo);
+  if(inp) inp.classList.add('custom');
+}
+
+function onCustomInput(servo, val){
+  markCustom(servo);
+  const deg = parseInt(val);
+  if(!isNaN(deg) && deg >= 10 && deg <= 180){
+    send((servo === 1 ? 'x' : 'X') + deg);
+    const cur = document.getElementById('cur'+servo);
+    if(cur) cur.textContent = deg;
+  }
+}
+
 function toggleStickMode(isM5){
   send('Is' + (isM5 ? '1' : '0'));
   const lbl = document.getElementById('lblSteer');
@@ -152,19 +314,45 @@ function toggleStickMode(isM5){
   });
 }
 
-function connect(){
-  ws = new WebSocket('ws://'+location.hostname+':81/');
-  ws.onopen = ()=>{ dot.classList.add('ok'); st.textContent='Brick Box V1'; };
-  ws.onclose = ()=>{ dot.classList.remove('ok'); st.textContent='Переподключение...'; setTimeout(connect,1000); };
-}
-connect();
-
 function send(msg){
   if(ws && ws.readyState===1 && ws.bufferedAmount < 64){
     ws.send(msg);
     lastSendTime = performance.now();
   }
 }
+
+function connect(){
+  ws = new WebSocket('ws://'+location.hostname+':81/');
+  ws.onopen = ()=>{
+    dot.classList.add('ok');
+    st.textContent='Brick Box V1';
+    send('Q');
+  };
+  ws.onclose = ()=>{
+    dot.classList.remove('ok');
+    st.textContent='Переподключение...';
+    setTimeout(connect,1000);
+  };
+  ws.onmessage = (ev)=>{
+    const m = ev.data;
+    if(m[0] === 'x' && m.length > 1){
+      highlightAngle(1, parseInt(m.substring(1)));
+    } else if(m[0] === 'X' && m.length > 1){
+      highlightAngle(2, parseInt(m.substring(1)));
+    } else if(m[0] === 'M' && m.length > 1){
+      const parts = m.substring(1).split(',');
+      const en = (parts[0] === '1');
+      const stDeg = parseInt(parts[1]) || 90;
+      applyGearboxUI(en, stDeg);
+    } else if(m[0] === 'G' && m.length > 1){
+      const parts = m.substring(1).split(',');
+      const idx = parseInt(parts[0]) || 0;
+      const deg = parseInt(parts[2]) || 90;
+      document.getElementById('gbInd').textContent = 'П' + (idx + 1) + ' (' + (idx * deg) + '°)';
+    }
+  };
+}
+connect();
 
 function syncJoy(force){
   const now = performance.now();
@@ -259,8 +447,6 @@ function toggleCfg(){
 //                    Инициализация Wi-Fi + WebServer + WS
 // =====================================================================
 
-// Поднимает точку доступа Wi-Fi, настраивает перехват Captive Portal (DNS и системные URL),
-// запускает HTTP-сервер на 80 порту и WebSocket-сервер на 81 порту.
 void WifiWebServer::begin(const char* ssid, const char* password) {
     WiFi.mode(WIFI_AP);
     WiFi.setSleep(false);
@@ -270,13 +456,11 @@ void WifiWebServer::begin(const char* ssid, const char* password) {
     IPAddress apIP = WiFi.softAPIP();
     dns_.start(53, "*", apIP);
 
-    // Главная страница пульта
     http_.on("/", [this]() {
+        http_.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         http_.send_P(200, "text/html", INDEX_HTML);
     });
 
-    // Обработчики системных проверок подключения к интернету (Android / iOS / Windows),
-    // чтобы смартфон не ругался на отсутствие сети и не разрывал Wi-Fi соединение.
     http_.on("/generate_204", [this]() {
         http_.send(204, "text/plain", "");
     });
@@ -284,27 +468,25 @@ void WifiWebServer::begin(const char* ssid, const char* password) {
         http_.send(204, "text/plain", "");
     });
     http_.on("/hotspot-detect.html", [this]() {
+        http_.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         http_.send_P(200, "text/html", INDEX_HTML);
     });
     http_.on("/connecttest.txt", [this]() {
         http_.send(200, "text/plain", "Microsoft Connect Test");
     });
 
-    // Перенаправление любых других адресов на главную страницу пульта
     http_.onNotFound([this]() {
         http_.sendHeader("Location", "http://192.168.4.1/", true);
         http_.send(302, "text/plain", "");
     });
     http_.begin();
 
-    // Запуск WebSocket для обмена командами в реальном времени
     ws_.begin();
     ws_.onEvent([this](uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
         this->onWsEvent(num, type, payload, length);
     });
 }
 
-// Основной цикл обслуживания сетевых клиентов (вызывается на каждой итерации loopPhone)
 void WifiWebServer::loop() {
     ws_.loop();
     if (clientCount_ == 0) {
@@ -313,19 +495,24 @@ void WifiWebServer::loop() {
     http_.handleClient();
 }
 
-// Обработчик событий WebSocket: отслеживает число подключённых устройств,
-// сбрасывает управление при обрыве связи и передаёт входящие строки в парсер handleLine.
+void WifiWebServer::sendGearState(uint8_t stepIdx, uint8_t maxSteps, uint8_t stepDeg) {
+    if (clientCount_ > 0) {
+        ws_.sendTXT(0, "G" + String(stepIdx) + "," + String(maxSteps) + "," + String(stepDeg));
+    }
+}
+
 void WifiWebServer::onWsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
     (void)num;
     switch (type) {
-        case WStype_CONNECTED:
-    if (clientCount_ >= 1) {
-        ws_.disconnect(num);
-        break;
-    }
-    clientCount_++;
-    state.lastUpdate = millis();
-    break;
+        case WStype_CONNECTED: {
+            if (clientCount_ >= 1) {
+                ws_.disconnect(num);
+                break;
+            }
+            clientCount_++;
+            state.lastUpdate = millis();
+            break;
+        }
 
         case WStype_DISCONNECTED:
             if (clientCount_ > 0) clientCount_--;
@@ -344,14 +531,12 @@ void WifiWebServer::onWsEvent(uint8_t num, WStype_t type, uint8_t* payload, size
             handleLine(msg);
             break;
         }
+
         default:
             break;
     }
 }
 
-// Парсер протокола управления с телефона:
-// J<t>,<s> — координаты стиков; A — M3; B — M4; P — M5; D — режим 4x4;
-// I<id><0/1> — инверсии и свап; H — сигнал клаксона; R — экстренный стоп.
 void WifiWebServer::handleLine(const String& line) {
     if (line.isEmpty()) return;
     state.lastUpdate = millis();
@@ -386,6 +571,35 @@ void WifiWebServer::handleLine(const String& line) {
         case 'D': state.driveAlt = (v != 0);    break;
         case 'H': state.horn     = true;        break;
 
+        case 'Z': // Центровка серв в 0 (1500 мкс): Z1 = Серво 1, Z2 = Серво 2, Z0 = оба
+            state.steer = 0;
+            if (v == 1)      state.centerServo1 = true;
+            else if (v == 2) state.centerServo2 = true;
+            else {
+                state.centerServo1 = true;
+                state.centerServo2 = true;
+            }
+            break;
+
+        case 'M': // Включение / выключение режима КПП на Серво 2
+            inv.geek2Gearbox = (v != 0);
+            if (inv.geek2Gearbox) resetGearboxToNeutral();
+            saveSettings();
+            break;
+
+        case 'K': // Шаг КПП (45 или 90 градусов)
+            if (v == 45 || v == 90) {
+                inv.gearboxStep = (uint8_t)v;
+                resetGearboxToNeutral();
+                saveSettings();
+            }
+            break;
+
+        case 'G': // Переключение передачи: G1 (+1 вправо) или G-1 (-1 влево)
+            if (v > 0)      state.gearDelta =  1;
+            else if (v < 0) state.gearDelta = -1;
+            break;
+
         case 'I': {
             if (line.length() >= 3) {
                 char what = line[1];
@@ -401,6 +615,23 @@ void WifiWebServer::handleLine(const String& line) {
                     case 's': state.swapped = on; break;
                 }
             }
+            break;
+        }
+
+        case 'Q':
+            ws_.sendTXT(0, "x" + String(inv.servoAngle1));
+            ws_.sendTXT(0, "X" + String(inv.servoAngle2));
+            ws_.sendTXT(0, "M" + String(inv.geek2Gearbox ? 1 : 0) + "," + String(inv.gearboxStep));
+            break;
+
+        case 'x':
+        case 'X': {
+            long deg = v;
+            if (deg < 10)  deg = 10;
+            if (deg > 180) deg = 180;
+            if (c == 'x') inv.servoAngle1 = (uint8_t)deg;
+            else          inv.servoAngle2 = (uint8_t)deg;
+            saveSettings();
             break;
         }
 

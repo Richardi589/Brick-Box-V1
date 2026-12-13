@@ -523,10 +523,11 @@ void loopGamepad() {
     ledcWrite(servoCh1, servoPulseFromX(stickX1));
     ledcWrite(servoCh2, servoPulseFromX(stickX2));
 
+     // Направления M1 и M2 с учётом инверсий: красный только если они РАЗНЫЕ
     if (hornPhase != 0)                  setRGB(64, 48, 0);
     else if (inv.driveMode == DRIVE_ALT) setRGB(48, 0, 64);
-    else if (inv.m1 || inv.m2)           setRGB(64, 0, 0);
-    else                                 setRGB(0, 0, 64);
+    else if (inv.m1 != inv.m2)           setRGB(64, 0, 0);   // ровно один реверсивный → красный
+    else                                 setRGB(0, 0, 64);   // оба в одну сторону → синий
 }
 
 // =====================================================================
@@ -630,8 +631,9 @@ void loopPhone() {
     if (inv5) spot = -spot;
     m5.update_motor(applyFloatRamp(curValM5, spot, maxStepM5));
 
+// Направления M1 и M2 с учётом инверсий из веб-пульта
     if (hornPhase != 0)         setRGB(64, 48, 0);
     else if (p.driveAlt)        setRGB(48, 0, 64);
-    else if (inv1 || inv2)      setRGB(64, 0, 0);
-    else                        setRGB(0, 0, 64);
+    else if (inv1 != inv2)      setRGB(64, 0, 0);   // ровно один реверсивный → красный
+    else                        setRGB(0, 0, 64);   // оба в одну сторону → синий
 }

@@ -24,6 +24,12 @@ struct InversionState {
     bool m5 = false;
     bool swapped  = false;
     uint8_t driveMode = DRIVE_NORMAL;
+
+    uint8_t  servoAngle1 = 90;    // угол поворота GeekServo 1 (10..180)
+    uint8_t  servoAngle2 = 90;    // угол поворота GeekServo 2 (10..180)
+
+    bool     geek2Gearbox = false; // Режим КПП для GeekServo 2 (пошаговое переключение)
+    uint8_t  gearboxStep  = 90;    // Шаг КПП: 45 или 90 градусов
 };
 
 extern InversionState inv;
@@ -32,6 +38,9 @@ extern Preferences prefs;
 extern unsigned long lastComboTime;
 extern unsigned long menuButtonPressStart;
 extern bool menuButtonHeld;
+
+// Сбрасывает позицию КПП в Позицию 1 (0° / Нейтраль) при включении режима
+extern void resetGearboxToNeutral();
 
 inline void flashLED(uint8_t r, uint8_t g, uint8_t b) {
     for (int i = 0; i < 2; i++) {
@@ -54,6 +63,18 @@ inline void loadSettings() {
     inv.swapped  = prefs.getBool("swapped",  false);
     inv.driveMode = prefs.getUChar("driveMode", DRIVE_NORMAL);
     if (inv.driveMode > DRIVE_ALT) inv.driveMode = DRIVE_NORMAL;
+
+    inv.servoAngle1 = prefs.getUChar("sA1", 90);
+    inv.servoAngle2 = prefs.getUChar("sA2", 90);
+    if (inv.servoAngle1 < 10)  inv.servoAngle1 = 10;
+    if (inv.servoAngle1 > 180) inv.servoAngle1 = 180;
+    if (inv.servoAngle2 < 10)  inv.servoAngle2 = 10;
+    if (inv.servoAngle2 > 180) inv.servoAngle2 = 180;
+
+    inv.geek2Gearbox = prefs.getBool("g2Gb", false);
+    inv.gearboxStep  = prefs.getUChar("gbSt", 90);
+    if (inv.gearboxStep != 45 && inv.gearboxStep != 90) inv.gearboxStep = 90;
+
     prefs.end();
 }
 
@@ -68,6 +89,13 @@ inline void saveSettings() {
     prefs.putBool("m5",       inv.m5);
     prefs.putBool("swapped",  inv.swapped);
     prefs.putUChar("driveMode", inv.driveMode);
+
+    prefs.putUChar("sA1", inv.servoAngle1);
+    prefs.putUChar("sA2", inv.servoAngle2);
+
+    prefs.putBool("g2Gb", inv.geek2Gearbox);
+    prefs.putUChar("gbSt", inv.gearboxStep);
+
     prefs.end();
 }
 
@@ -141,6 +169,13 @@ inline void checkInputCombinations(const XboxControlsState& s) {
             lastComboTime = now;
             saveSettings();
             flashLED(64, 0, 0);             // красный
+        }
+        else if (s.dpadUp) {             // RB + D-Pad Вверх -> вкл/выкл Режим КПП на Серво 2
+            inv.geek2Gearbox = !inv.geek2Gearbox;
+            if (inv.geek2Gearbox) resetGearboxToNeutral();
+            lastComboTime = now;
+            saveSettings();
+            flashLED(0, 64, 64);            // бирюзовый
         }
     }
 }

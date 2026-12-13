@@ -6,6 +6,7 @@
 #include "RGBLed.h"
 #include "InversionConfig.h"
 #include "WifiWebServer.h"
+#include "OtaUpdater.h"   // <-- Удалить эту строку, если OTA больше не нужно
 
 // ---------- Пины ----------
 #define M1_FI 9
@@ -29,18 +30,18 @@ const float TRIGGER_DEADZONE    = 0;
 const float STICK_M5_DEADZONE   = 0.15f;
 const float GEEK_STICK_DEADZONE = 0.15f;
 
-// Таймаут ожидания геймпада при старте в режиме AUTO (25 секунд)
-const uint32_t GAMEPAD_WAIT_TIMEOUT_MS = 25000;
+// Таймаут ожидания геймпада при старте в режиме AUTO (15 секунд)
+const uint32_t GAMEPAD_WAIT_TIMEOUT_MS = 15000;
 
-// Плавный разгон M1..M2 за 0.5 сек (500 мс) от 0 до 1023
+// Плавный разгон M1..M2 за 0.35 сек (350 мс) от 0 до 1023
 const uint32_t RAMP_UP_M12_MS       = 350;
 const float    RAMP_RATE_M12_PER_MS = 1023.0f / (float)RAMP_UP_M12_MS;
 
-// Плавный разгон M3..M4 в обычном режиме за 1.0 сек (1000 мс) от 0 до 1023
+// Плавный разгон M3..M4 в обычном режиме за 0.35 сек (350 мс) от 0 до 1023
 const uint32_t RAMP_UP_M34_MS       = 350;
 const float    RAMP_RATE_M34_PER_MS = 1023.0f / (float)RAMP_UP_M34_MS;
 
-// Плавный разгон M5 за 1.0 сек (1000 мс) от 0.0 до 1.0
+// Плавный разгон M5 (мгновенно)
 const uint32_t RAMP_UP_M5_MS        = 0;
 const float    RAMP_RATE_M5_PER_MS  = 1.0f / (float)RAMP_UP_M5_MS;
 const float    M5_MIN_START         = 0.15f;
@@ -71,9 +72,60 @@ XboxController xbox;
 const int servoCh1 = 4;
 const int servoCh2 = 5;
 
-const int SERVO_CENTER      = 76;
-const int SERVO_DELTA_LEFT  = 26;
-const int SERVO_DELTA_RIGHT = 26;
+// ---------- Оригинальный 10-битный ШИМ (50 Гц, 1024 тика на 20 000 мкс) ----------
+// Точный ноль 1500 мкс (1500 / 20000 * 1024 = 76.8 -> 77)
+const int SERVO_CENTER = 77;
+
+// 10-битная LEDC шкала, 50 Гц: полный ход 500..2500 мкс = 26..128 = ±51 тик на ±180°
+static const float SERVO_UNITS_PER_DEG = 51.0f / 180.0f;
+static const int   SERVO_DELTA_MAX     = 51;
+
+static inline int angleToDelta(uint8_t angleDeg) {
+    int d = (int)((float)angleDeg * SERVO_UNITS_PER_DEG + 0.5f);
+    if (d > SERVO_DELTA_MAX) d = SERVO_DELTA_MAX;
+    if (d < 1) d = 1;
+    return d;
+}
+
+// Перевод микросекунд (500..2500 мкс) в 10-битные тики LEDC (26..128)
+static inline int usToTicks10(uint32_t us) {
+    return (int)((us * 1024UL + 10000UL) / 20000UL);
+}
+
+// ---------- Параметры КПП для GeekServo 360° (500..2500 мкс = 360°) ----------
+// Стартовая точка 0° = 700 мкс (запас 200 мкс / 36° до упора 500 мкс).
+// При шаге 90° (3 позиции): 700, 1200, 1700, 2200 мкс -> в 10-бит тиках: 36, 61, 87, 113.
+// При шаге 45° (5 позиций): 700, 950, 1200, 1450, 1700 мкс -> в 10-бит тиках: 36, 49, 61, 74, 87.
+
+// ---------- Параметры КПП для GeekServo 360° (500..2500 мкс = 360°) ----------
+static const uint32_t GEARBOX_BASE_US = 1000;  // Начальная позиция 1 (крестовина ровно)
+static const uint32_t GEARBOX_TOP_US  = 2000;  // Конечная позиция 3 (и старт при инверсии)
+
+uint8_t gearboxIdx      = 0;     // Всегда стартуем с крайней позиции (индекс 0)
+bool    lastDpadLeft    = false;
+bool    lastDpadRight   = false;
+
+void resetGearboxToNeutral() {
+    gearboxIdx = 0;              // Сброс в крайнюю позицию (Позиция 1)
+}
+
+static inline uint8_t getGearboxMaxIndex() {
+    return (inv.gearboxStep == 45) ? 4 : 2; // 45° -> 5 позиций (0..4), 90° -> 3 позиции (0..2)
+}
+
+static inline int calcGearboxTicks(bool invertDir) {
+    uint8_t maxIdx = getGearboxMaxIndex();
+    if (gearboxIdx > maxIdx) gearboxIdx = maxIdx;
+
+    uint32_t stepUs = ((uint32_t)inv.gearboxStep * 2000UL) / 360UL; // 90° -> 500 мкс, 45° -> 250 мкс
+    uint32_t us = invertDir
+        ? (GEARBOX_TOP_US - (uint32_t)gearboxIdx * stepUs)
+        : (GEARBOX_BASE_US + (uint32_t)gearboxIdx * stepUs);
+
+    if (us < 550)  us = 550;
+    if (us > 2450) us = 2450;
+    return usToTicks10(us);
+}
 
 // ---------- Глобальное состояние ----------
 InversionState inv;
@@ -84,7 +136,12 @@ bool           menuButtonHeld       = false;
 
 unsigned long  bothSticksPressStart = 0;
 bool           bothSticksHeld       = false;
-const unsigned long BOTH_STICKS_HOLD_MS = 700;
+unsigned long  leftStickPressStart  = 0;
+bool           leftStickHeld        = false;
+unsigned long  rightStickPressStart = 0;
+bool           rightStickHeld       = false;
+bool           sticksLockout        = false; // защита от ложного срабатывания после L3+R3 или LB/RB
+const unsigned long STICK_HOLD_MS   = 700;
 
 // Текущие сглаженные значения ШИМ для M1..M4 и float для M5
 float curPwmM1 = 0.0f;
@@ -125,7 +182,6 @@ void checkStickSwap(const XboxControlsState& s);
 //         Звуковой сигнал "бип-бип" через мотор M3 (двухполярный)
 // =====================================================================
 
-// Запускает последовательность двойного гудка, если сигнал ещё не проигрывается
 static void triggerHorn() {
     if (hornPhase == 0) {
         hornPhase      = 1;
@@ -135,11 +191,7 @@ static void triggerHorn() {
     }
 }
 
-// Выполняет неблокирующее воспроизведение двухполярного меандра на моторе M3:
-// Фаза 1: 650 Гц (120 мс) -> Фаза 2: пауза (80 мс) -> Фаза 3: 850 Гц (150 мс).
-// Возвращает true, пока гудок активен (чтобы не перезаписывать скорость M3).
 static bool updateHornM3(int requestedSpeedM3) {
-    // Если водитель нажал кнопку вращения M3, тяга имеет приоритет над гудком
     if (requestedSpeedM3 != 0) {
         if (hornPhase != 0) {
             hornPhase = 0;
@@ -153,9 +205,8 @@ static bool updateHornM3(int requestedSpeedM3) {
     uint32_t nowMs = millis();
     uint32_t nowUs = micros();
     uint32_t elapsed = nowMs - hornPhaseStart;
-
+// Первый "бип": частота ~650 Гц (полупериод 770 мкс)
     if (hornPhase == 1) {
-        // Первый "бип": частота ~650 Гц (полупериод 770 мкс)
         if (elapsed >= 120) {
             hornPhase = 2;
             hornPhaseStart = nowMs;
@@ -165,15 +216,15 @@ static bool updateHornM3(int requestedSpeedM3) {
             hornPolarity = !hornPolarity;
             m3.setSpeed(hornPolarity ? 1023 : -1023);
         }
-    } else if (hornPhase == 2) {
         // Пауза между гудками (80 мс)
+    } else if (hornPhase == 2) {
         if (elapsed >= 80) {
             hornPhase = 3;
             hornPhaseStart = nowMs;
             hornLastToggle = nowUs;
         }
-    } else if (hornPhase == 3) {
         // Второй "бип": частота ~850 Гц (полупериод 588 мкс)
+    } else if (hornPhase == 3) {
         if (elapsed >= 150) {
             hornPhase = 0;
             m3.stop();
@@ -199,7 +250,7 @@ static int applyMotorRamp(float& current, int target, float maxStep) {
         current = 0.0f;
         return 0;
     }
-    // При резкой смене направления сначала сбрасываем в 0
+     // При резкой смене направления сначала сбрасываем в 0
     if ((current > 0.0f && target < 0) || (current < 0.0f && target > 0)) {
         current = 0.0f;
     }
@@ -224,7 +275,6 @@ static int applyMotorRamp(float& current, int target, float maxStep) {
 // =====================================================================
 //               Плавный разгон / торможение канала M5 (-1.0 .. +1.0)
 // =====================================================================
-
 // Аналог applyMotorRamp для канала M5, работающего с числами с плавающей точкой (-1.0..+1.0).
 static float applyFloatRamp(float& current, float target, float maxStep) {
     if (fabsf(target) < 0.001f) {
@@ -250,7 +300,6 @@ static float applyFloatRamp(float& current, float target, float maxStep) {
     }
     return current;
 }
-
 // Сбрасывает все накопители плавного разгона в ноль (при потере связи или перезапуске)
 static void resetMotorRamps() {
     curPwmM1 = curPwmM2 = curPwmM3 = curPwmM4 = 0.0f;
@@ -261,7 +310,6 @@ static void resetMotorRamps() {
 // =====================================================================
 //                          NVS: выбор режима
 // =====================================================================
-
 // Читает из энергонезависимой памяти NVS режим запуска (AUTO / только геймпад / только телефон)
 static uint8_t loadCtrlMode() {
     prefs.begin("robot_settings", true);
@@ -271,35 +319,98 @@ static uint8_t loadCtrlMode() {
     return m;
 }
 
-// Сохраняет режим запуска в энергонезависимую память NVS
-static void saveCtrlMode(uint8_t m) {
-    prefs.begin("robot_settings", false);
-    prefs.putUChar("ctlMode", m);
-    prefs.end();
-}
-
 // =====================================================================
-//              checkStickSwap — свап стиков (L3+R3, 700 мс)
+//   checkStickSwap — свап стиков (L3+R3) и КПП 90° (L3) / 45° (R3)
 // =====================================================================
 
-// Отслеживает одновременное удержание нажатий на левый и правый стики геймпада (L3+R3)
-// в течение 700 мс для переключения стиков управления рулём и каналом M5.
 void checkStickSwap(const XboxControlsState& s) {
     unsigned long now = millis();
+    bool l3 = s.leftStickButton;
+    bool r3 = s.rightStickButton;
 
-    if (s.leftStickButton && s.rightStickButton) {
+    // Если стики используются в комбинации с бамперами (инверсия M3/M4) — блокируем
+    if (s.leftBumper || s.rightBumper) {
+        bothSticksHeld = leftStickHeld = rightStickHeld = false;
+        if (l3 || r3) sticksLockout = true;
+        return;
+    }
+
+    // Ждём полного отпускания обоих стиков после срабатывания любого действия
+    if (sticksLockout) {
+        if (!l3 && !r3) {
+            sticksLockout = false;
+        }
+        return;
+    }
+
+    // 1. Приоритет: оба стика зажаты одновременно -> свап стиков
+    if (l3 && r3) {
+        leftStickHeld  = false;
+        rightStickHeld = false;
         if (!bothSticksHeld) {
             bothSticksPressStart = now;
-            bothSticksHeld = true;
-        } else if (now - bothSticksPressStart >= BOTH_STICKS_HOLD_MS) {
-            inv.swapped = !inv.swapped;
+            bothSticksHeld       = true;
+        } else if (now - bothSticksPressStart >= STICK_HOLD_MS) {
+            inv.swapped    = !inv.swapped;
             bothSticksHeld = false;
+            sticksLockout  = true;
             saveSettings();
             if (inv.swapped) flashLED(0, 64, 0);
             else             flashLED(64, 0, 0);
         }
+        return;
     } else {
         bothSticksHeld = false;
+    }
+
+    // 2. Только левый стик (L3) -> вкл/выкл КПП 90°
+    if (l3 && !r3) {
+        rightStickHeld = false;
+        if (!leftStickHeld) {
+            leftStickPressStart = now;
+            leftStickHeld       = true;
+        } else if (now - leftStickPressStart >= STICK_HOLD_MS) {
+            if (inv.geek2Gearbox && inv.gearboxStep == 90) {
+                inv.geek2Gearbox = false;
+                flashLED(64, 0, 0);          // красный: КПП выкл
+            } else {
+                inv.geek2Gearbox = true;
+                inv.gearboxStep  = 90;
+                resetGearboxToNeutral();
+                flashLED(0, 64, 64);         // бирюзовый: КПП 90° вкл
+            }
+            leftStickHeld = false;
+            sticksLockout = true;
+            saveSettings();
+        }
+        return;
+    } else {
+        leftStickHeld = false;
+    }
+
+    // 3. Только правый стик (R3) -> вкл/выкл КПП 45°
+    if (r3 && !l3) {
+        leftStickHeld = false;
+        if (!rightStickHeld) {
+            rightStickPressStart = now;
+            rightStickHeld       = true;
+        } else if (now - rightStickPressStart >= STICK_HOLD_MS) {
+            if (inv.geek2Gearbox && inv.gearboxStep == 45) {
+                inv.geek2Gearbox = false;
+                flashLED(64, 0, 0);          // красный: КПП выкл
+            } else {
+                inv.geek2Gearbox = true;
+                inv.gearboxStep  = 45;
+                resetGearboxToNeutral();
+                flashLED(64, 48, 0);         // жёлтый: КПП 45° вкл
+            }
+            rightStickHeld = false;
+            sticksLockout  = true;
+            saveSettings();
+        }
+        return;
+    } else {
+        rightStickHeld = false;
     }
 }
 
@@ -307,13 +418,11 @@ void checkStickSwap(const XboxControlsState& s) {
 //                                  SETUP
 // =====================================================================
 
-// Начальная инициализация периферии ESP32-S3:
-// - настройка частоты CPU, адресного светодиода, драйверов M1..M5 и сервоприводов;
-// - загрузка сохранённых инверсий из NVS;
-// - поиск BLE-геймпада в течение 15 секунд, при отсутствии — запуск Wi-Fi пульта.
+// Отслеживает одновременное удержание нажатий на левый и правый стики геймпада (L3+R3)
+// в течение 700 мс для переключения стиков управления рулём и каналом M5.
 void setup() {
     setCpuFrequencyMhz(160);
-    initUniqueName();   // <-- Сформировать уникальное имя до запуска BLE и Wi-Fi
+    initUniqueName();  // <-- Сформировать уникальное имя до запуска BLE и Wi-Fi
 
     initRGB();
     setRGB(0, 0, 64);
@@ -321,14 +430,16 @@ void setup() {
     m1.begin(); m2.begin(); m3.begin(); m4.begin(); m5.begin();
     resetMotorRamps();
 
+    loadSettings();
+    resetGearboxToNeutral();
+
+    // Оригинальный 10-битный ШИМ (50 Гц) для обоих GeekServo
     ledcSetup(servoCh1, 50, 10);
     ledcSetup(servoCh2, 50, 10);
     ledcAttachPin(GEEK_SERVO_1_PIN, servoCh1);
     ledcAttachPin(GEEK_SERVO_2_PIN, servoCh2);
     ledcWrite(servoCh1, SERVO_CENTER);
-    ledcWrite(servoCh2, SERVO_CENTER);
-
-    loadSettings();
+    ledcWrite(servoCh2, inv.geek2Gearbox ? calcGearboxTicks(inv.geek2) : SERVO_CENTER);
 
     uint8_t cfg = loadCtrlMode();
 
@@ -341,8 +452,12 @@ void setup() {
         return;
     }
 
-     if (cfg == CFG_PHONE) {
+    if (cfg == CFG_PHONE) {
+        controlMode = MODE_PHONE;
         webPhone.begin(uniqueDeviceName, WIFI_PASSWORD);
+        #ifdef ENABLE_WIFI_OTA //OTA
+        otaUpdater.begin("brick-box"); //OTA
+        #endif //OTA
         flashLED(48, 0, 64);
         return;
     }
@@ -377,12 +492,14 @@ void setup() {
     controlMode = MODE_PHONE;
     flashLED(48, 0, 64);
     webPhone.begin(uniqueDeviceName, WIFI_PASSWORD);
+    #ifdef ENABLE_WIFI_OTA //OTA
+    otaUpdater.begin("brick-box"); //OTA
+    #endif //OTA
 }
 
 // =====================================================================
 //                                  LOOP
 // =====================================================================
-
 // Главный цикл программы: делегирует выполнение либо обработчику геймпада, либо Wi-Fi пульта.
 void loop() {
     if (controlMode == MODE_GAMEPAD)      loopGamepad();
@@ -393,24 +510,21 @@ void loop() {
 // =====================================================================
 //                              ХЕЛПЕРЫ
 // =====================================================================
-
 // Преобразует нажатие аналогового курка геймпада (0.0..1.0) в ШИМ мотора (MOTOR_MIN_PWM..1023)
 static inline int triggerToSpeed(float value) {
     if (value <= TRIGGER_DEADZONE) return 0;
     float norm = (value - TRIGGER_DEADZONE) / (1.0f - TRIGGER_DEADZONE);
     return MOTOR_MIN_PWM + (int)(norm * (1023 - MOTOR_MIN_PWM));
 }
-
 // Преобразует отклонение стика (-1.0..1.0) в длительность импульса для GeekServo
-static inline int servoPulseFromX(float x) {
+static inline int servoPulseFromX(float x, uint8_t maxAngleDeg) {
     if (fabsf(x) <= GEEK_STICK_DEADZONE) return SERVO_CENTER;
     float n = (x > 0)
         ? (x - GEEK_STICK_DEADZONE) / (1.0f - GEEK_STICK_DEADZONE)
         : (x + GEEK_STICK_DEADZONE) / (1.0f - GEEK_STICK_DEADZONE);
-    int d = (int)(n * (x > 0 ? SERVO_DELTA_RIGHT : SERVO_DELTA_LEFT));
-    return SERVO_CENTER + d;
+    int d = angleToDelta(maxAngleDeg);
+    return SERVO_CENTER + (int)(n * d);
 }
-
 // Переводит проценты с веб-интерфейса (-100..100) в значение ШИМ (-1023..1023) с учётом порога страгивания
 static inline int scalePercentToPwm(int8_t v) {
     if (v == 0) return 0;
@@ -431,8 +545,8 @@ void loopGamepad() {
     if (dt > 100) dt = 100;
     lastRampMs = now;
 
+ // В режиме ALT (4x4) M3 и M4 разгоняются с тем же темпом, что и M1..M2 для полной синхронности
     float maxStepM12 = RAMP_RATE_M12_PER_MS * (float)dt;
-    // В режиме ALT (4x4) M3 и M4 разгоняются с тем же темпом, что и M1..M2 для полной синхронности
     float maxStepM34 = (inv.driveMode == DRIVE_ALT) ? maxStepM12 : (RAMP_RATE_M34_PER_MS * (float)dt);
     float maxStepM5  = RAMP_RATE_M5_PER_MS  * (float)dt;
 
@@ -454,8 +568,7 @@ void loopGamepad() {
     xbox.read(&s);
     checkInputCombinations(s);
     checkStickSwap(s);
-
-    // Запуск звукового сигнала при нажатии кнопки Меню или Share
+// Запуск звукового сигнала при нажатии кнопки Меню или Share
     if ((s.menuButton && !lastMenuBtn) || (s.shareButton && !lastShareBtn)) {
         triggerHorn();
     }
@@ -492,15 +605,14 @@ void loopGamepad() {
         speedM3 = baseSpeed;
         speedM4 = baseSpeed;
     } else {
-        if (s.dpadUp)        speedM3 =  1023;
-        else if (s.dpadDown) speedM3 = -1023;
-        if (s.buttonY)       speedM4 =  1023;
-        else if (s.buttonA)  speedM4 = -1023;
+        if (s.dpadUp && !s.rightBumper) speedM3 =  1023;
+        else if (s.dpadDown)            speedM3 = -1023;
+        if (s.buttonY)                  speedM4 =  1023;
+        else if (s.buttonA)             speedM4 = -1023;
     }
     if (inv.m3) speedM3 = -speedM3;
     if (inv.m4) speedM4 = -speedM4;
-
-    // Если активен гудок на M3, не перезаписываем его скорость обычным управлением
+// Если активен гудок на M3, не перезаписываем его скорость обычным управлением
     if (!updateHornM3(speedM3)) {
         m3.setSpeed(applyMotorRamp(curPwmM3, speedM3, maxStepM34));
     }
@@ -516,30 +628,48 @@ void loopGamepad() {
     if (inv.m5) targetM5 = -targetM5;
     m5.update_motor(applyFloatRamp(curValM5, targetM5, maxStepM5));
 
+    // --- Управление GeekServo 1 (всегда от стика) ---
     float stickX1 = leftStickX;
-    float stickX2 = leftStickX;
     if (inv.geek1) stickX1 = -stickX1;
-    if (inv.geek2) stickX2 = -stickX2;
-    ledcWrite(servoCh1, servoPulseFromX(stickX1));
-    ledcWrite(servoCh2, servoPulseFromX(stickX2));
+    ledcWrite(servoCh1, servoPulseFromX(stickX1, inv.servoAngle1));
 
-     // Направления M1 и M2 с учётом инверсий: красный только если они РАЗНЫЕ
+    // --- Управление GeekServo 2 (КПП или рулевой стик) ---
+    if (inv.geek2Gearbox) {
+        uint8_t maxIdx = getGearboxMaxIndex();
+        if (s.dpadRight && !lastDpadRight) {
+            if (gearboxIdx < maxIdx) gearboxIdx++;
+        }
+        if (s.dpadLeft && !lastDpadLeft) {
+            if (gearboxIdx > 0) gearboxIdx--;
+        }
+        ledcWrite(servoCh2, calcGearboxTicks(inv.geek2));
+    } else {
+        float stickX2 = leftStickX;
+        if (inv.geek2) stickX2 = -stickX2;
+        ledcWrite(servoCh2, servoPulseFromX(stickX2, inv.servoAngle2));
+    }
+    lastDpadLeft  = s.dpadLeft;
+    lastDpadRight = s.dpadRight;
+// Направления M1 и M2 с учётом инверсий: красный только если они РАЗНЫЕ
     if (hornPhase != 0)                  setRGB(64, 48, 0);
     else if (inv.driveMode == DRIVE_ALT) setRGB(48, 0, 64);
-    else if (inv.m1 != inv.m2)           setRGB(64, 0, 0);   // ровно один реверсивный → красный
-    else                                 setRGB(0, 0, 64);   // оба в одну сторону → синий
+    else if (inv.m1 != inv.m2)           setRGB(64, 0, 0);
+    else                                 setRGB(0, 0, 64);
 }
 
 // =====================================================================
 //                         РЕЖИМ ТЕЛЕФОНА (WI-FI)
 // =====================================================================
-
 // Обрабатывает команды из веб-интерфейса смартфона:
 // - поддерживает свап правого стика на управление M5 вместо сервоприводов;
 // - использует XOR (!=) для инверсий, чтобы переключатели в телефоне всегда работали поверх NVS;
 // - управляет моторами M1..M5 и воспроизводит гудок M3 при нажатии кнопки в пульте.
 void loopPhone() {
+    #ifdef ENABLE_WIFI_OTA //OTA
+    otaUpdater.handle(); //OTA
+    #endif //OTA
     webPhone.loop();
+    
 
     uint32_t now = millis();
     uint32_t dt = now - lastRampMs;
@@ -547,9 +677,8 @@ void loopPhone() {
     lastRampMs = now;
 
     PhoneControls& p = webPhone.state;
-
+// В режиме ALT (4x4) M3 и M4 разгоняются синхронно с M1 и M2
     float maxStepM12 = RAMP_RATE_M12_PER_MS * (float)dt;
-    // В режиме ALT (4x4) M3 и M4 разгоняются синхронно с M1 и M2
     float maxStepM34 = p.driveAlt ? maxStepM12 : (RAMP_RATE_M34_PER_MS * (float)dt);
     float maxStepM5  = RAMP_RATE_M5_PER_MS  * (float)dt;
 
@@ -566,8 +695,7 @@ void loopPhone() {
         }
         return;
     }
-
-    // Если из веб-пульта пришёл запрос на сигнал клаксона — запускаем и сбрасываем флаг
+// Если из веб-пульта пришёл запрос на сигнал клаксона — запускаем и сбрасываем флаг
     if (p.horn) {
         p.horn = false;
         triggerHorn();
@@ -576,8 +704,7 @@ void loopPhone() {
     bool stale = (now - p.lastUpdate > 1000);
 
     int base = stale ? 0 : scalePercentToPwm(p.throttle);
-
-    // Инверсия через != (XOR), чтобы галочка в веб-интерфейсе всегда меняла направление
+// Инверсия через != (XOR), чтобы галочка в веб-интерфейсе всегда меняла направление
     // независимо от того, что ранее было сохранено в NVS с геймпада.
     bool inv1  = (p.invM1 != inv.m1);
     bool inv2  = (p.invM2 != inv.m2);
@@ -600,19 +727,53 @@ void loopPhone() {
     }
     if (inv3) tM3 = -tM3;
     if (inv4) tM4 = -tM4;
-
-    // Управление M3: если гудок не играет, подаём целевую скорость от кнопок M3+/M3- или ALT
+ // Управление M3: если гудок не играет, подаём целевую скорость от кнопок M3+/M3- или ALT
     if (!updateHornM3(tM3)) {
         m3.setSpeed(applyMotorRamp(curPwmM3, tM3, maxStepM34));
     }
     m4.setSpeed(applyMotorRamp(curPwmM4, tM4, maxStepM34));
 
-    // Обработка правого стика: либо управление сервами, либо свап на канал M5
+    // Обработка нажатий кнопок КПП ◀ / ▶ из веб-пульта
+    static uint8_t lastSentGearIdx  = 255;
+    static uint8_t lastSentGearStep = 0;
+    if (inv.geek2Gearbox) {
+        uint8_t maxIdx = getGearboxMaxIndex();
+        if (p.gearDelta != 0) {
+            int nextIdx = (int)gearboxIdx + (int)p.gearDelta;
+            if (nextIdx < 0)      nextIdx = 0;
+            if (nextIdx > maxIdx) nextIdx = maxIdx;
+            gearboxIdx = (uint8_t)nextIdx;
+            p.gearDelta = 0;
+        }
+        if (gearboxIdx != lastSentGearIdx || inv.gearboxStep != lastSentGearStep) {
+            lastSentGearIdx  = gearboxIdx;
+            lastSentGearStep = inv.gearboxStep;
+            webPhone.sendGearState(gearboxIdx, maxIdx + 1, inv.gearboxStep);
+        }
+    } else {
+        lastSentGearIdx = 255;
+        p.gearDelta = 0;
+    }
+
+    // Центровка серв по кнопке Z0 / Z1 / Z2
+    if (p.centerServo1) {
+        p.centerServo1 = false;
+        ledcWrite(servoCh1, SERVO_CENTER);
+    }
+    if (p.centerServo2) {
+        p.centerServo2 = false;
+        if (inv.geek2Gearbox) {
+            resetGearboxToNeutral();
+            ledcWrite(servoCh2, calcGearboxTicks(invG2));
+        } else {
+            ledcWrite(servoCh2, SERVO_CENTER);
+        }
+    }
+// Обработка правого стика: либо управление сервами, либо свап на канал M5
     float st = stale ? 0.0f : (p.steer / 100.0f);
     float spot = stale ? 0.0f : (p.spotTurn / 100.0f);
-
+// Правый стик управляет M5 с мёртвой зоной, сервы стоят по центру
     if (p.swapped) {
-        // Правый стик управляет M5 с мёртвой зоной, сервы стоят по центру
         if (fabsf(st) > STICK_M5_DEADZONE) {
             spot = (st > 0)
                 ? (st - STICK_M5_DEADZONE) / (1.0f - STICK_M5_DEADZONE)
@@ -620,20 +781,23 @@ void loopPhone() {
         } else if (fabsf(spot) < 0.01f) {
             spot = 0.0f;
         }
-        ledcWrite(servoCh1, SERVO_CENTER);
-        ledcWrite(servoCh2, SERVO_CENTER);
-    } else {
         // Обычный режим: правый стик управляет GeekServo 1 и 2
-        ledcWrite(servoCh1, servoPulseFromX(invG1 ? -st : st));
-        ledcWrite(servoCh2, servoPulseFromX(invG2 ? -st : st));
+        ledcWrite(servoCh1, SERVO_CENTER);
+        ledcWrite(servoCh2, inv.geek2Gearbox ? calcGearboxTicks(invG2) : SERVO_CENTER);
+    } else {
+        ledcWrite(servoCh1, servoPulseFromX(invG1 ? -st : st, inv.servoAngle1));
+        if (inv.geek2Gearbox) {
+            ledcWrite(servoCh2, calcGearboxTicks(invG2));
+        } else {
+            ledcWrite(servoCh2, servoPulseFromX(invG2 ? -st : st, inv.servoAngle2));
+        }
     }
 
     if (inv5) spot = -spot;
     m5.update_motor(applyFloatRamp(curValM5, spot, maxStepM5));
-
-// Направления M1 и M2 с учётом инверсий из веб-пульта
+ // Направления M1 и M2 с учётом инверсий из веб-пульта
     if (hornPhase != 0)         setRGB(64, 48, 0);
     else if (p.driveAlt)        setRGB(48, 0, 64);
-    else if (inv1 != inv2)      setRGB(64, 0, 0);   // ровно один реверсивный → красный
-    else                        setRGB(0, 0, 64);   // оба в одну сторону → синий
+    else if (inv1 != inv2)      setRGB(64, 0, 0); // ровно один реверсивный → красный
+    else                        setRGB(0, 0, 64); // оба в одну сторону → синий
 }

@@ -667,7 +667,13 @@ void loopGamepad() {
 void loopPhone() {
     #ifdef ENABLE_WIFI_OTA //OTA
     otaUpdater.handle(); //OTA
+    if (otaUpdater.isUpdating()) {
+        m1.stop(); m2.stop(); m3.stop(); m4.stop(); m5.stop(); //OTA
+        delay(1); //OTA
+        return; // Не обслуживаем WebSockets и HTTP во время заливки прошивки
+    }
     #endif //OTA
+
     webPhone.loop();
     
 

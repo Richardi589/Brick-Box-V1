@@ -16,15 +16,16 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <meta name="theme-color" content="#121418">
 <title>Brick Box V1</title>
 <style>
-  *{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none;}
-  html,body{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden;background:#121418;color:#fff;font-family:system-ui,sans-serif;}
+  *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none;}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#121418;color:#fff;font-family:system-ui,sans-serif;}
   #app{
     position:fixed;
     top:0; left:0;
-    width:100vw; height:100vh;
+    width:100%; height:100%;
     display:flex;
     flex-direction:column;
     transform-origin:top left;
+    overflow:hidden;
   }
   @media (orientation: portrait) {
     #app{
@@ -33,14 +34,46 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       transform:rotate(90deg) translateY(-100%);
     }
   }
-  header{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;background:#1b1f26;border-bottom:1px solid #2c323d;font-size:14px;}
-  .status{display:flex;align-items:center;gap:8px;font-weight:600;}
-  .hdr-center{display:flex;align-items:center;gap:12px;}
-  .dot{width:10px;height:10px;border-radius:50%;background:#e74c3c;}
+  header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:6px calc(48px + env(safe-area-inset-bottom, 0px)) 6px calc(14px + env(safe-area-inset-top, 0px));
+    background:#1b1f26;
+    border-bottom:1px solid #2c323d;
+    font-size:14px;
+    flex-shrink:0;
+    height:44px;
+  }
+  @media (orientation: landscape) {
+    header{
+      padding:6px calc(52px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px));
+    }
+  }
+  .status{display:flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap;}
+  .hdr-center{display:flex;align-items:center;gap:10px;}
+  .dot{width:10px;height:10px;border-radius:50%;background:#e74c3c;flex-shrink:0;}
   .dot.ok{background:#2ecc71;box-shadow:0 0 8px #2ecc71;}
-  .btn-top{background:#2c323d;border:none;color:#fff;padding:6px 12px;border-radius:6px;font-size:13px;}
+  .btn-top{background:#2c323d;border:none;color:#fff;padding:6px 12px;border-radius:6px;font-size:13px;white-space:nowrap;}
   .btn-top:active{background:#3d4554;}
-  .main{flex:1;display:flex;justify-content:space-between;align-items:center;padding:8px 32px 4px 18px;gap:10px;}
+  .btn-top{background:#2c323d;border:none;color:#fff;padding:6px 12px;border-radius:6px;font-size:13px;white-space:nowrap;}
+  .btn-top:active{background:#3d4554;}
+  .btn-top.open{background:#e67e22;border:1px solid #f39c12;color:#fff;}
+  .btn-fs{padding:6px 11px;font-size:15px;font-weight:700;background:#344054;border:1px solid #4b5b75;}
+
+   .main{
+    flex:1;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:8px 46px 4px calc(38px + env(safe-area-inset-top, 0px));
+    gap:10px;
+  }
+  @media (orientation: landscape) {
+    .main{
+      padding-left:calc(38px + env(safe-area-inset-left, 0px));
+    }
+  }
   .stick-box{position:relative;width:90px;height:230px;background:#1b1f26;border:2px solid #2f3642;border-radius:24px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
   .stick-box.horiz{width:230px;height:110px;margin-right:10px;}
   .knob{position:absolute;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#4da3ff,#1d6ed8);box-shadow:0 4px 12px rgba(0,0,0,0.5);pointer-events:none;will-change:transform;}
@@ -59,19 +92,106 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   .horn-btn{width:136px;height:34px;border-radius:10px;border:1px solid #d68910;background:#b9770e;color:#fff;font-weight:700;font-size:13px;}
   .horn-btn:active{background:#f39c12;}
   .stop-btn{width:136px;height:36px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;font-size:13px;}
-  footer{text-align:center;font-size:10px;color:#57606f;padding:2px 0 4px 0;letter-spacing:0.5px;}
-  #cfg{display:none;position:absolute;inset:44px 0 0 0;background:rgba(18,20,24,0.97);padding:14px;overflow-y:auto;z-index:10;touch-action:auto;}
-  .cfg-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-width:460px;margin:0 auto;touch-action:auto;}
-  .chk{display:flex;align-items:center;gap:10px;background:#1b1f26;padding:10px 12px;border-radius:10px;font-size:13px;touch-action:auto;}
+  footer{text-align:center;font-size:10px;color:#57606f;padding:2px 0 4px 0;letter-spacing:0.5px;flex-shrink:0;}
+
+  /* Меню настроек со слайдером справа и безопасным отступом от системной панели */
+  #cfg{
+    display:none;
+    position:absolute;
+    top:44px; left:0; right:0; bottom:0;
+    background:rgba(18,20,24,0.98);
+    z-index:20;
+    padding:8px 50px 10px 14px;
+  }
+  .cfg-box{
+    display:flex;
+    width:100%;
+    height:100%;
+    max-width:540px;
+    margin:0 auto;
+    gap:10px;
+    overflow:hidden;
+  }
+  #cfgViewport{
+    flex:1;
+    height:100%;
+    overflow:hidden;
+    position:relative;
+  }
+  #cfgContent{
+    will-change:transform;
+    padding-bottom:14px;
+  }
+  #cfgBar{
+    width:52px;
+    height:100%;
+    background:#171b22;
+    border:1px solid #343d4d;
+    border-radius:14px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:space-between;
+    padding:6px 0;
+    flex-shrink:0;
+  }
+  .bar-btn{
+    width:40px;
+    height:32px;
+    border-radius:8px;
+    border:1px solid #3d4756;
+    background:#252b36;
+    color:#fff;
+    font-size:15px;
+    font-weight:700;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-shrink:0;
+  }
+  .bar-btn:active{background:#3498db;}
+  #cfgTrack{
+    position:relative;
+    width:44px;
+    flex:1;
+    margin:6px 0;
+    display:flex;
+    justify-content:center;
+    align-items:stretch;
+  }
+  #cfgRail{
+    width:12px;
+    height:100%;
+    background:#232832;
+    border-radius:6px;
+    border:1px solid #3a4352;
+    pointer-events:none;
+  }
+  #cfgThumb{
+    position:absolute;
+    left:5px;
+    top:0;
+    width:34px;
+    height:48px;
+    border-radius:17px;
+    background:linear-gradient(180deg,#54a8ff,#1d6ed8);
+    border:2px solid #99ccff;
+    box-shadow:0 2px 8px rgba(0,0,0,0.7);
+    pointer-events:none;
+    will-change:transform;
+  }
+
+  .cfg-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;width:100%;}
+  .chk{display:flex;align-items:center;gap:10px;background:#1b1f26;padding:10px 12px;border-radius:10px;font-size:13px;}
   .chk.wide{grid-column:span 2;background:#222731;border:1px solid #343d4d;}
-  input[type=checkbox]{width:20px;height:20px;touch-action:auto;}
-  .ang-btn{width:64px;height:42px;border-radius:10px;border:1px solid #384150;background:#232832;color:#fff;font-weight:700;font-size:13px;touch-action:auto;}
+  input[type=checkbox]{width:20px;height:20px;}
+  .ang-btn{width:64px;height:42px;border-radius:10px;border:1px solid #384150;background:#232832;color:#fff;font-weight:700;font-size:13px;}
   .ang-btn.active{background:#2ecc71;border-color:#58d68d;color:#000;}
   .ang-btn.custom{background:#f39c12;border-color:#f5b041;color:#000;}
-  .ang-input{width:80px;padding:6px;border-radius:8px;border:1px solid #384150;background:#0e1116;color:#fff;font-size:14px;user-select:text;-webkit-user-select:text;touch-action:auto;}
+  .ang-input{width:80px;padding:6px;border-radius:8px;border:1px solid #384150;background:#0e1116;color:#fff;font-size:14px;user-select:text;-webkit-user-select:text;}
   .ang-input.custom{border-color:#f39c12;}
   .ang-cur{font-size:11px;color:#8892a0;}
-  .zero-btn{width:100%;height:42px;border-radius:10px;border:1px solid #2980b9;background:#1f618d;color:#fff;font-weight:700;font-size:13px;touch-action:auto;}
+  .zero-btn{width:100%;height:42px;border-radius:10px;border:1px solid #2980b9;background:#1f618d;color:#fff;font-weight:700;font-size:13px;}
   .zero-btn:active{background:#3498db;}
   .zero-btn.done{background:#27ae60;border-color:#2ecc71;}
 </style>
@@ -82,9 +202,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <div class="status"><span class="dot" id="dot"></span><span id="st">Подключение...</span></div>
     <div class="hdr-center">
       <div id="vals" style="font-family:monospace;color:#9aa4b2;">T:0 S:0</div>
-      <button class="btn-top" onclick="toggleCfg()">⚙ Настройки</button>
+      <button class="btn-top" id="btnCfg" onclick="toggleCfg()">⚙ Настройки</button>
+      <button class="btn-top btn-fs" onclick="toggleFS()" title="На весь экран">⛶</button>
     </div>
-    <button class="btn-top" onclick="toggleFS()" title="На весь экран">⛶</button>
   </header>
 
   <div class="main">
@@ -124,74 +244,89 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <footer>Brick Box V1 • ESP32-S3 5CH + 2 GeekServo Controller</footer>
 
   <div id="cfg">
-    <div class="cfg-grid">
-      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;border-color:#16a085;">
-        <label style="display:flex;align-items:center;gap:10px;font-weight:700;color:#2ecc71;">
-          <input type="checkbox" id="chkGb" onchange="toggleGearbox(this.checked)">
-          Режим КПП для GeekServo 2 (пошагово)
-        </label>
-        <div id="gbStepRow" style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:12px;color:#9aa4b2;">Шаг:</span>
-          <button class="ang-btn" id="gbs_45" onclick="setGbStep(45)">45° (5 поз)</button>
-          <button class="ang-btn" id="gbs_90" onclick="setGbStep(90)">90° (3 поз)</button>
+    <div class="cfg-box">
+      <div id="cfgViewport">
+        <div id="cfgContent">
+          <div class="cfg-grid">
+            <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;border-color:#16a085;">
+              <label style="display:flex;align-items:center;gap:10px;font-weight:700;color:#2ecc71;">
+                <input type="checkbox" id="chkGb" onchange="toggleGearbox(this.checked)">
+                Режим КПП для GeekServo 2 (пошагово)
+              </label>
+              <div id="gbStepRow" style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:12px;color:#9aa4b2;">Шаг:</span>
+                <button class="ang-btn" id="gbs_45" onclick="setGbStep(45)">45° (5 поз)</button>
+                <button class="ang-btn" id="gbs_90" onclick="setGbStep(90)">90° (3 поз)</button>
+              </div>
+              <div style="font-size:11px;color:#8892a0;">При включении встаёт в Позицию 1 (0° / Нейтраль). Кнопки ◀ / ▶ на главном экране или крестовина ◀ / ▶ на геймпаде.</div>
+            </div>
+
+            <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;">
+              <b>Центровка GeekServo (0° / 1500 мкс)</b>
+              <div class="row" style="display:flex;gap:8px;">
+                <button class="zero-btn" id="btnZero1" onclick="centerServo(1)">🎯 Центр Серво 1</button>
+                <button class="zero-btn" id="btnZero2" onclick="centerServo(2)">🎯 Центр Серво 2</button>
+              </div>
+              <button class="zero-btn" id="btnZeroAll" onclick="centerServo(0)">🎯 Установить оба в 0 (1500 мкс)</button>
+            </div>
+
+            <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:10px;">
+              <b>Угол GeekServo 1</b>
+              <div class="row" style="display:flex;gap:6px;">
+                <button class="ang-btn" id="a1_45"  onclick="setAngle(1,45)">45°</button>
+                <button class="ang-btn" id="a1_90"  onclick="setAngle(1,90)">90°</button>
+                <button class="ang-btn" id="a1_180" onclick="setAngle(1,180)">180°</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span>Своё значение:</span>
+                <input type="number" id="ang1" min="10" max="180" step="1" value="90"
+                       class="ang-input"
+                       oninput="onCustomInput(1, this.value)"
+                       onchange="setAngle(1, this.value)">
+                <span>°</span>
+              </div>
+              <div class="ang-cur">Текущий: <b id="cur1">—</b>°</div>
+            </div>
+
+            <div class="chk wide" id="blkAngle2" style="flex-direction:column;align-items:stretch;gap:10px;">
+              <b>Угол GeekServo 2 (обычный режим)</b>
+              <div class="row" style="display:flex;gap:6px;">
+                <button class="ang-btn" id="a2_45"  onclick="setAngle(2,45)">45°</button>
+                <button class="ang-btn" id="a2_90"  onclick="setAngle(2,90)">90°</button>
+                <button class="ang-btn" id="a2_180" onclick="setAngle(2,180)">180°</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span>Своё значение:</span>
+                <input type="number" id="ang2" min="10" max="180" step="1" value="90"
+                       class="ang-input"
+                       oninput="onCustomInput(2, this.value)"
+                       onchange="setAngle(2, this.value)">
+                <span>°</span>
+              </div>
+              <div class="ang-cur">Текущий: <b id="cur2">—</b>°</div>
+            </div>
+
+            <label class="chk wide"><input type="checkbox" id="chkSwap" onchange="toggleStickMode(this.checked)">Поменять Левый и Правый стик местами (GeekServo ↔ MK/Lego Servo)</label>
+            <label class="chk"><input type="checkbox" onchange="send('I1'+(this.checked?1:0))">Инверсия M1</label>
+            <label class="chk"><input type="checkbox" onchange="send('I2'+(this.checked?1:0))">Инверсия M2</label>
+            <label class="chk"><input type="checkbox" onchange="send('I3'+(this.checked?1:0))">Инверсия M3</label>
+            <label class="chk"><input type="checkbox" onchange="send('I4'+(this.checked?1:0))">Инверсия M4</label>
+            <label class="chk"><input type="checkbox" onchange="send('I5'+(this.checked?1:0))">Инверсия M5</label>
+            <label class="chk"><input type="checkbox" onchange="send('Ig'+(this.checked?1:0))">Инверсия Серво 1</label>
+            <label class="chk"><input type="checkbox" onchange="send('IG'+(this.checked?1:0))">Инверсия Серво 2</label>
+            <label class="chk"><input type="checkbox" onchange="send('D'+(this.checked?1:0))">Режим ALT (4x4)</label>
+          </div>
         </div>
-        <div style="font-size:11px;color:#8892a0;">При включении встаёт в Позицию 1 (0° / Нейтраль). Кнопки ◀ / ▶ на главном экране или крестовина ◀ / ▶ на геймпаде.</div>
       </div>
 
-      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:8px;">
-        <b>Центровка GeekServo (0° / 1500 мкс)</b>
-        <div class="row" style="display:flex;gap:8px;">
-          <button class="zero-btn" id="btnZero1" onclick="centerServo(1)">🎯 Центр Серво 1</button>
-          <button class="zero-btn" id="btnZero2" onclick="centerServo(2)">🎯 Центр Серво 2</button>
+      <div id="cfgBar">
+        <button class="bar-btn" onclick="stepCfgScroll(-120)">▲</button>
+        <div id="cfgTrack">
+          <div id="cfgRail"></div>
+          <div id="cfgThumb"></div>
         </div>
-        <button class="zero-btn" id="btnZeroAll" onclick="centerServo(0)">🎯 Установить оба в 0 (1500 мкс)</button>
+        <button class="bar-btn" onclick="stepCfgScroll(120)">▼</button>
       </div>
-
-      <div class="chk wide" style="flex-direction:column;align-items:stretch;gap:10px;">
-        <b>Угол GeekServo 1</b>
-        <div class="row" style="display:flex;gap:6px;">
-          <button class="ang-btn" id="a1_45"  onclick="setAngle(1,45)">45°</button>
-          <button class="ang-btn" id="a1_90"  onclick="setAngle(1,90)">90°</button>
-          <button class="ang-btn" id="a1_180" onclick="setAngle(1,180)">180°</button>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span>Свой:</span>
-          <input type="number" id="ang1" min="10" max="180" step="1" value="90"
-                 class="ang-input"
-                 oninput="onCustomInput(1, this.value)"
-                 onchange="setAngle(1, this.value)">
-          <span>°</span>
-        </div>
-        <div class="ang-cur">Текущий: <b id="cur1">—</b>°</div>
-      </div>
-
-      <div class="chk wide" id="blkAngle2" style="flex-direction:column;align-items:stretch;gap:10px;">
-        <b>Угол GeekServo 2 (обычный режим)</b>
-        <div class="row" style="display:flex;gap:6px;">
-          <button class="ang-btn" id="a2_45"  onclick="setAngle(2,45)">45°</button>
-          <button class="ang-btn" id="a2_90"  onclick="setAngle(2,90)">90°</button>
-          <button class="ang-btn" id="a2_180" onclick="setAngle(2,180)">180°</button>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span>Свой:</span>
-          <input type="number" id="ang2" min="10" max="180" step="1" value="90"
-                 class="ang-input"
-                 oninput="onCustomInput(2, this.value)"
-                 onchange="setAngle(2, this.value)">
-          <span>°</span>
-        </div>
-        <div class="ang-cur">Текущий: <b id="cur2">—</b>°</div>
-      </div>
-
-      <label class="chk wide"><input type="checkbox" id="chkSwap" onchange="toggleStickMode(this.checked)">Правый стик → M5 (вместо Серво)</label>
-      <label class="chk"><input type="checkbox" onchange="send('I1'+(this.checked?1:0))">Инверсия M1</label>
-      <label class="chk"><input type="checkbox" onchange="send('I2'+(this.checked?1:0))">Инверсия M2</label>
-      <label class="chk"><input type="checkbox" onchange="send('I3'+(this.checked?1:0))">Инверсия M3</label>
-      <label class="chk"><input type="checkbox" onchange="send('I4'+(this.checked?1:0))">Инверсия M4</label>
-      <label class="chk"><input type="checkbox" onchange="send('I5'+(this.checked?1:0))">Инверсия M5</label>
-      <label class="chk"><input type="checkbox" onchange="send('Ig'+(this.checked?1:0))">Инверсия Серво 1</label>
-      <label class="chk"><input type="checkbox" onchange="send('IG'+(this.checked?1:0))">Инверсия Серво 2</label>
-      <label class="chk"><input type="checkbox" onchange="send('D'+(this.checked?1:0))">Режим ALT (4x4)</label>
     </div>
   </div>
 </div>
@@ -204,6 +339,29 @@ function isPortrait(){
   return window.innerHeight > window.innerWidth;
 }
 
+/* Автоматическая подгонка под реальную видимую область экрана */
+function syncViewportSize(){
+  const app = document.getElementById('app');
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if(isPortrait()){
+    app.style.width = vh + 'px';
+    app.style.height = vw + 'px';
+  } else {
+    app.style.width = vw + 'px';
+    app.style.height = vh + 'px';
+  }
+  if(document.getElementById('cfg').style.display === 'block'){
+    applyCfgOffset(cfgOffset);
+  }
+}
+
+window.addEventListener('resize', syncViewportSize);
+window.addEventListener('orientationchange', ()=> setTimeout(syncViewportSize, 120));
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize', syncViewportSize);
+}
+
 function toggleFS(){
   const el = document.documentElement;
   if(!document.fullscreenElement && !document.webkitFullscreenElement){
@@ -213,6 +371,7 @@ function toggleFS(){
     if(document.exitFullscreen) document.exitFullscreen().catch(()=>{});
     else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
   }
+  setTimeout(syncViewportSize, 150);
 }
 
 function applyGearboxUI(enabled, stepDeg){
@@ -434,10 +593,135 @@ document.querySelectorAll('.act-btn').forEach(b=>{
   b.addEventListener('mouseup', rel);
 });
 
+/* Надёжная прокрутка настроек с правильной осью при rotate(90deg) */
+const cfgViewport = document.getElementById('cfgViewport');
+const cfgContent  = document.getElementById('cfgContent');
+const cfgTrack    = document.getElementById('cfgTrack');
+const cfgThumb    = document.getElementById('cfgThumb');
+let cfgOffset = 0;
+let trackTouchId = null;
+let contentTouchId = null;
+let dragStartCoord = 0;
+let dragStartOffset = 0;
+
+function getMaxCfgOffset(){
+  return Math.max(0, cfgContent.offsetHeight - cfgViewport.offsetHeight);
+}
+
+function applyCfgOffset(newOffset){
+  const maxOff = getMaxCfgOffset();
+  cfgOffset = Math.max(0, Math.min(maxOff, newOffset));
+  cfgContent.style.transform = `translate3d(0px, ${-cfgOffset}px, 0)`;
+
+  const travel = cfgTrack.offsetHeight - cfgThumb.offsetHeight;
+  const y = (maxOff > 0 && travel > 0) ? (cfgOffset / maxOff) * travel : 0;
+  cfgThumb.style.transform = `translate3d(0px, ${y}px, 0)`;
+}
+
+function stepCfgScroll(delta){
+  applyCfgOffset(cfgOffset + delta);
+}
+
+/* В портретном режиме #app повёрнут на 90° по часовой стрелке:
+   - локальная ось Y (сверху вниз по слайдеру) направлена по экранной оси X СПРАВА НАЛЕВО (r.right -> r.left).
+   - при свайпе списка вверх-вниз (вдоль длинной стороны телефона) палец движется по экранной оси X. */
+function moveTrackFromTouch(clientX, clientY){
+  const r = cfgTrack.getBoundingClientRect();
+  const thumbH = cfgThumb.offsetHeight;
+  let pos, travel;
+
+  if(isPortrait()){
+    travel = r.width - thumbH;
+    pos = (r.right - clientX) - thumbH / 2;
+  } else {
+    travel = r.height - thumbH;
+    pos = (clientY - r.top) - thumbH / 2;
+  }
+
+  pos = Math.max(0, Math.min(travel, pos));
+  const ratio = travel > 0 ? (pos / travel) : 0;
+  applyCfgOffset(ratio * getMaxCfgOffset());
+}
+
+cfgTrack.addEventListener('touchstart', e=>{
+  e.preventDefault();
+  e.stopPropagation();
+  if(trackTouchId === null){
+    const t = e.changedTouches[0];
+    trackTouchId = t.identifier;
+    moveTrackFromTouch(t.clientX, t.clientY);
+  }
+}, {passive:false});
+
+cfgTrack.addEventListener('touchmove', e=>{
+  e.preventDefault();
+  e.stopPropagation();
+  for(let t of e.changedTouches){
+    if(t.identifier === trackTouchId){
+      moveTrackFromTouch(t.clientX, t.clientY);
+    }
+  }
+}, {passive:false});
+
+cfgTrack.addEventListener('touchend', e=>{
+  for(let t of e.changedTouches){
+    if(t.identifier === trackTouchId) trackTouchId = null;
+  }
+});
+cfgTrack.addEventListener('touchcancel', ()=>{ trackTouchId = null; });
+
+let mouseDownTrack = false;
+cfgTrack.addEventListener('mousedown', e=>{
+  e.preventDefault();
+  mouseDownTrack = true;
+  moveTrackFromTouch(e.clientX, e.clientY);
+});
+window.addEventListener('mousemove', e=>{
+  if(mouseDownTrack) moveTrackFromTouch(e.clientX, e.clientY);
+});
+window.addEventListener('mouseup', ()=>{ mouseDownTrack = false; });
+
+cfgViewport.addEventListener('touchstart', e=>{
+  if(['INPUT','BUTTON'].includes(e.target.tagName)) return;
+  if(contentTouchId === null){
+    const t = e.changedTouches[0];
+    contentTouchId = t.identifier;
+    dragStartCoord = isPortrait() ? t.clientX : t.clientY;
+    dragStartOffset = cfgOffset;
+  }
+}, {passive:false});
+
+cfgViewport.addEventListener('touchmove', e=>{
+  for(let t of e.changedTouches){
+    if(t.identifier === contentTouchId){
+      e.preventDefault();
+      const curCoord = isPortrait() ? t.clientX : t.clientY;
+      const delta = isPortrait() ? (curCoord - dragStartCoord) : (dragStartCoord - curCoord);
+      applyCfgOffset(dragStartOffset + delta);
+    }
+  }
+}, {passive:false});
+
+cfgViewport.addEventListener('touchend', e=>{
+  for(let t of e.changedTouches){
+    if(t.identifier === contentTouchId) contentTouchId = null;
+  }
+});
+cfgViewport.addEventListener('touchcancel', ()=>{ contentTouchId = null; });
+
 function toggleCfg(){
   const c=document.getElementById('cfg');
-  c.style.display = (c.style.display==='block') ? 'none' : 'block';
+  const btn=document.getElementById('btnCfg');
+  const open = (c.style.display!=='block');
+  c.style.display = open ? 'block' : 'none';
+  if(btn) btn.classList.toggle('open', open);
+  if(open){
+    syncViewportSize();
+    requestAnimationFrame(()=> applyCfgOffset(cfgOffset));
+  }
 }
+
+syncViewportSize();
 </script>
 </body>
 </html>

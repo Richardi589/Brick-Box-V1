@@ -12,10 +12,12 @@ public:
 
         ArduinoOTA.setPort(3232);
         ArduinoOTA.setHostname(hostname);
-        ArduinoOTA.setMdnsEnabled(false); // Отключаем mDNS в режиме точки доступа, чтобы не тормозить ответ на 192.168.4.1
+        ArduinoOTA.setMdnsEnabled(false);
 
-        ArduinoOTA.onStart([]() {
-            setRGB(64, 48, 0); // Жёлтый: начало прошивки
+        ArduinoOTA.onStart([this]() {
+            updating_ = true;
+            setCpuFrequencyMhz(240); // Разгоняем CPU до 240 МГц на время OTA
+            setRGB(64, 48, 0);       // Жёлтый: начало прошивки
         });
 
         ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
@@ -27,19 +29,22 @@ public:
             if (now - lastBlink >= 80) {
                 lastBlink = now;
                 toggle = !toggle;
-                if (toggle) setRGB(64, 48, 0); // Мигание жёлтым во время загрузки
+                if (toggle) setRGB(64, 48, 0);
                 else        setRGB(0, 0, 0);
             }
         });
 
-        ArduinoOTA.onEnd([]() {
-            setRGB(0, 64, 0); // Зелёный: прошивка успешно завершена
+        ArduinoOTA.onEnd([this]() {
+            setRGB(0, 64, 0); // Зелёный: прошивка завершена
             delay(200);
+            updating_ = false;
         });
 
-        ArduinoOTA.onError([](ota_error_t error) {
+        ArduinoOTA.onError([this](ota_error_t error) {
             (void)error;
-            setRGB(64, 0, 0); // Красный: ошибка обновления
+            updating_ = false;
+            setCpuFrequencyMhz(160); // Возвращаем 160 МГц для экономии батареи
+            setRGB(64, 0, 0);        // Красный: ошибка
         });
 
         ArduinoOTA.begin();
@@ -52,8 +57,11 @@ public:
         }
     }
 
+    bool isUpdating() const { return updating_; }
+
 private:
-    bool started_ = false;
+    bool started_  = false;
+    bool updating_ = false;
 };
 
 static OtaUpdater otaUpdater;
